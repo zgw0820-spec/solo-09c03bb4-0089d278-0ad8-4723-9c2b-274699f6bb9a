@@ -315,3 +315,188 @@ class VerifyBatchOut(BaseModel):
         description="Every table in the batch snapshot and its sample time"
     )
     results: list[PairResult]
+
+
+# --------------------------------------------------------------------------
+# VLAN loop tracing
+# --------------------------------------------------------------------------
+
+# 802.1Q usable VLAN IDs (0 is priority-tagged, 4095 reserved).
+VlanId = Annotated[int, Field(ge=1, le=4094)]
+
+PortState = Literal["forwarding", "blocking"]
+
+
+class PortConfigIn(BaseModel):
+    """Layer-2 state/configuration for one port inside the investigation scope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    switch: Ident
+    port: Ident
+    state: PortState = Field(
+        description="Spanning-tree state; only forwarding ports can carry frames"
+    )
+    untagged_vlan: VlanId | None = Field(
+        default=None,
+        description=(
+            "Native/untagged VLAN; null means the port sends untagged frames nowhere"
+        ),
+    )
+    tagged_vlans: list[VlanId] = Field(
+        default_factory=list,
+        max_length=4094,
+        description="VLANs allowed as 802.1Q tags on this port",
+    )
+
+    @model_validator(mode="after")
+    def _unique_tags(self) -> PortConfigIn:
+        if len(set(self.tagged_vlans)) != len(self.tagged_vlans):
+            raise ValueError("tagged_vlans contains duplicates")
+        return self
+
+
+class LoopFindIn(BaseModel):
+    """Trace a possible VLAN loop from two ports of one start switch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_switch: Ident = Field(description="Switch where the loop must begin and end")
+    vlan: VlanId = Field(description="Original VLAN whose loop is being traced")
+    ports: list[PortConfigIn] = Field(
+        min_length=1,
+        max_length=20000,
+        description=(
+            "Forwarding/blocking state and VLAN configuration of ports in scope"
+        ),
+    )
+    at: str | None = Field(
+        default=None,
+        description="Single evaluation instant (ISO-8601 with offset); defaults to now",
+    )
+
+    @field_validator("at")
+    @classmethod
+    def _valid_at(cls, value: str | None) -> str | None:
+        if value is not None:
+            parse_instant(value)
+        return value
+
+    @model_validator(mode="after")
+    def _unique_ports(self) -> LoopFindIn:
+        seen: set[tuple[str, str]] = set()
+        duplicates: set[str] = set()
+        for entry in self.ports:
+            key = (entry.switch.casefold(), entry.port.casefold())
+            if key in seen:
+                duplicates.add(f"{entry.switch}:{entry.port}")
+            seen.add(key)
+        if duplicates:
+            raise ValueError(
+                "duplicate switch/port entries in scope: "
+                + ", ".join(sorted(duplicates))
+            )
+        return self
+
+    @property
+    def at_utc(self) -> datetime | None:
+        return parse_instant(self.at) if self.at is not None else None
+
+
+class HopEnd(BaseModel):
+    """One end of a traced link: its port, frame VLAN, and VLAN configuration."""
+
+    switch: str
+    port: str
+    state: PortState
+    vlan: int = Field(description="VLAN the frame is in at this end of the hop")
+    untagged_vlan: int | None
+    tagged_vlans: list[int]
+
+
+HopEvidence = Literal["bidirectional", "unidirectional"]
+
+
+class LoopHop(BaseModel):
+    """One physical switch-to-switch link on the traced path."""
+
+    number: int = Field(description="1-based position of this link on the path")
+    source: HopEnd
+    destination: HopEnd
+    tagged: bool = Field(
+        description="True when the frame crosses the link with an 802.1Q tag"
+    )
+    evidence: HopEvidence = Field(
+        description="Whether both ends advertised the link or only one end did"
+    )
+    missing_ends: list[PortRef] = Field(
+        default_factory=list,
+        description="End(s) with no valid advertisement toward the other end",
+    )
+    missing_reasons: list[PendingReason] = Field(
+        default_factory=list,
+        description="Why each missing end has no usable record",
+    )
+    advertisements: list[EvidenceRecord] = Field(
+        default_factory=list,
+        description="Valid LLDP records that support this link",
+    )
+
+
+class LoopPath(BaseModel):
+    """One closed path from a start-switch port back to a different such port."""
+
+    start_port: PortRef
+    end_port: PortRef
+    hops: list[LoopHop]
+    all_bidirectional: bool
+    one_way_hop_count: int
+
+
+LoopStatus = Literal["loop_found", "needs_review", "no_loop"]
+
+
+class LoopScopeOut(BaseModel):
+    """How much of the reported scope could contribute usable evidence."""
+
+    ports_in_scope: int
+    forwarding_ports: int
+    eligible_start_ports: int = Field(
+        description="Start-switch forwarding ports that carry the requested VLAN"
+    )
+    claimed_links: int = Field(
+        description="Distinct physical links claimed by at least one valid record"
+    )
+    conflicting_links: int = Field(
+        description="Claimed links excluded by the original third-port conflict rule"
+    )
+    out_of_scope_links: int = Field(
+        description="Claimed links whose far end is not configured in this request"
+    )
+    blocked_links: int = Field(
+        description="Claimed links with an end that is not forwarding"
+    )
+    vlan_incompatible_links: int = Field(
+        description="Claimed links with no VLAN mutually allowed at both ends"
+    )
+    usable_links: int
+    bidirectional_links: int = Field(description="Usable links advertised by both ends")
+    unidirectional_links: int = Field(
+        description="Usable links advertised by only one end"
+    )
+
+
+class LoopFindOut(BaseModel):
+    start_switch: str
+    vlan: int
+    evaluated_at: datetime
+    snapshot_taken_at: datetime
+    snapshot: list[SamplePin]
+    status: LoopStatus
+    message: str
+    loop: LoopPath | None = None
+    missing_evidence: list[PendingReason] = Field(
+        default_factory=list,
+        description="Missing advertisement ends that make a found loop provisional",
+    )
+    scope: LoopScopeOut

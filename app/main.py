@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 from . import __version__
 from .models import (
     IngestOut,
+    LoopFindIn,
+    LoopFindOut,
     NeighborTableIn,
     SnapshotOut,
     TableOut,
@@ -17,14 +19,16 @@ from .models import (
     VerifyBatchOut,
 )
 from .store import TableVersionConflict, store, table_to_out
+from .trace import find_loop
 from .verify import verify_batch
 
 app = FastAPI(
     title="LLDP Direct-Link Verifier",
     version=__version__,
     description=(
-        "Collects complete LLDP neighbor tables from switches and verifies "
-        "expected direct links against one pinned snapshot and one instant."
+        "Collects complete LLDP neighbor tables from switches, verifies "
+        "expected direct links, and traces possible VLAN loops against one "
+        "pinned snapshot and one instant."
     ),
 )
 
@@ -107,3 +111,25 @@ async def verify(request: VerifyBatchIn) -> VerifyBatchOut:
     at = request.at_utc or snapshot_taken_at
     tables = store.snapshot()
     return verify_batch(request.pairs, tables, at, snapshot_taken_at=snapshot_taken_at)
+
+
+@app.post(
+    "/api/v1/trace/loop",
+    response_model=LoopFindOut,
+    summary="Trace a possible VLAN loop back from two ports of one switch",
+    description=(
+        "Uses one stored-table snapshot and one evaluation instant.  Only "
+        "forwarding ports are traversed; tagged frames need the VLAN allowed at "
+        "both ends, untagged frames join both ends' untagged VLANs (numbers may "
+        "differ).  A loop must leave and re-enter the start switch on different "
+        "ports carrying the same VLAN.  Fully two-way-evidenced loops are "
+        "preferred; a loop with one-way advertisements is returned as "
+        "needs_review naming the end that never advertised; otherwise no_loop."
+    ),
+    responses={422: {"description": "Malformed request"}},
+)
+async def trace_loop(request: LoopFindIn) -> LoopFindOut:
+    snapshot_taken_at = datetime.now(UTC)
+    at = request.at_utc or snapshot_taken_at
+    tables = store.snapshot()
+    return find_loop(request, tables, at, snapshot_taken_at=snapshot_taken_at)

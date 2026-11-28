@@ -296,9 +296,299 @@ def test_openapi_schema_builds(client: TestClient) -> None:
     paths = schema["paths"]
     assert "/api/v1/lldp/tables" in paths
     assert "/api/v1/verify" in paths
+    assert "/api/v1/trace/loop" in paths
     assert "post" in paths["/api/v1/verify"]
+    assert "post" in paths["/api/v1/trace/loop"]
     verify_schema = schema["components"]["schemas"]["VerifyBatchOut"]
     assert "snapshot" in verify_schema["properties"]
+    assert "loop" in schema["components"]["schemas"]["LoopFindOut"]["properties"]
+
+
+def _trace_ports() -> list[dict]:
+    return [
+        {
+            "switch": "sw1",
+            "port": "Eth1/1",
+            "state": "forwarding",
+            "untagged_vlan": 30,
+            "tagged_vlans": [],
+        },
+        {
+            "switch": "sw1",
+            "port": "Eth1/2",
+            "state": "forwarding",
+            "untagged_vlan": 30,
+            "tagged_vlans": [],
+        },
+        {
+            "switch": "sw2",
+            "port": "Eth1/1",
+            "state": "forwarding",
+            "untagged_vlan": 30,
+            "tagged_vlans": [],
+        },
+        {
+            "switch": "sw2",
+            "port": "Eth1/2",
+            "state": "forwarding",
+            "untagged_vlan": 30,
+            "tagged_vlans": [],
+        },
+        {
+            "switch": "sw3",
+            "port": "Eth1/1",
+            "state": "forwarding",
+            "untagged_vlan": 30,
+            "tagged_vlans": [],
+        },
+        {
+            "switch": "sw3",
+            "port": "Eth1/2",
+            "state": "forwarding",
+            "untagged_vlan": 30,
+            "tagged_vlans": [],
+        },
+    ]
+
+
+def _ingest_triangle(client: TestClient, at: datetime = T0) -> None:
+    """sw1:Eth1/1<->sw2:Eth1/1, sw2:Eth1/2<->sw3:Eth1/1, sw3:Eth1/2<->sw1:Eth1/2."""
+    client.post(
+        "/api/v1/lldp/tables",
+        json=report(
+            "sw1",
+            at,
+            [
+                entry("Eth1/1", "sw2", "Eth1/1"),
+                entry("Eth1/2", "sw3", "Eth1/2"),
+            ],
+        ),
+    )
+    client.post(
+        "/api/v1/lldp/tables",
+        json=report(
+            "sw2",
+            at,
+            [
+                entry("Eth1/1", "sw1", "Eth1/1"),
+                entry("Eth1/2", "sw3", "Eth1/1"),
+            ],
+        ),
+    )
+    client.post(
+        "/api/v1/lldp/tables",
+        json=report(
+            "sw3",
+            at,
+            [
+                entry("Eth1/1", "sw2", "Eth1/2"),
+                entry("Eth1/2", "sw1", "Eth1/2"),
+            ],
+        ),
+    )
+
+
+def test_trace_loop_endpoint_finds_loop_with_vlan_hop_details(
+    client: TestClient,
+) -> None:
+    _ingest_triangle(client)
+    response = client.post(
+        "/api/v1/trace/loop",
+        json={
+            "start_switch": "sw1",
+            "vlan": 30,
+            "at": (T0 + timedelta(seconds=5)).isoformat(),
+            "ports": _trace_ports(),
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "loop_found"
+    assert body["message"]
+    assert body["vlan"] == 30
+    assert body["evaluated_at"].startswith("2026-11-28T10:00:05")
+    assert [pin["switch"] for pin in body["snapshot"]] == ["sw1", "sw2", "sw3"]
+    loop = body["loop"]
+    assert loop["all_bidirectional"] is True
+    assert loop["one_way_hop_count"] == 0
+    assert {loop["start_port"]["port"], loop["end_port"]["port"]} == {
+        "Eth1/1",
+        "Eth1/2",
+    }
+    assert len(loop["hops"]) == 3
+    for hop in loop["hops"]:
+        assert hop["evidence"] == "bidirectional"
+        assert hop["tagged"] is False
+        for side in ("source", "destination"):
+            assert hop[side]["state"] == "forwarding"
+            assert hop[side]["vlan"] == 30
+            assert hop[side]["untagged_vlan"] == 30
+            assert hop[side]["tagged_vlans"] == []
+    assert body["scope"]["usable_links"] == 3
+    assert body["scope"]["bidirectional_links"] == 3
+    assert body["missing_evidence"] == []
+
+
+def test_trace_loop_endpoint_reports_missing_advertisement_end(
+    client: TestClient,
+) -> None:
+    # One link is advertised from sw1 only; sw2:Eth1/1 never mentions sw1.
+    client.post(
+        "/api/v1/lldp/tables",
+        json=report(
+            "sw1",
+            T0,
+            [
+                entry("Eth1/1", "sw2", "Eth1/1"),
+                entry("Eth1/2", "sw2", "Eth1/2"),
+            ],
+        ),
+    )
+    client.post(
+        "/api/v1/lldp/tables",
+        json=report("sw2", T0, [entry("Eth1/2", "sw1", "Eth1/2")]),
+    )
+    response = client.post(
+        "/api/v1/trace/loop",
+        json={
+            "start_switch": "sw1",
+            "vlan": 30,
+            "at": (T0 + timedelta(seconds=1)).isoformat(),
+            "ports": [
+                {
+                    "switch": "sw1",
+                    "port": "Eth1/1",
+                    "state": "forwarding",
+                    "untagged_vlan": 30,
+                },
+                {
+                    "switch": "sw1",
+                    "port": "Eth1/2",
+                    "state": "forwarding",
+                    "untagged_vlan": 30,
+                },
+                {
+                    "switch": "sw2",
+                    "port": "Eth1/1",
+                    "state": "forwarding",
+                    "untagged_vlan": 30,
+                },
+                {
+                    "switch": "sw2",
+                    "port": "Eth1/2",
+                    "state": "forwarding",
+                    "untagged_vlan": 30,
+                },
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "needs_review"
+    assert body["loop"]["all_bidirectional"] is False
+    assert body["loop"]["one_way_hop_count"] == 1
+    assert {
+        (reason["switch"], reason["port"], reason["code"])
+        for reason in body["missing_evidence"]
+    } == {("sw2", "Eth1/1", "record_missing")}
+    assert "sw2:Eth1/1" in body["message"]
+
+
+def test_trace_loop_endpoint_no_loop_message(client: TestClient) -> None:
+    _ingest_triangle(client)
+    # Make sw2:Eth1/1 blocking: the triangle is broken.
+    ports = _trace_ports()
+    for item in ports:
+        if item["switch"] == "sw2" and item["port"] == "Eth1/1":
+            item["state"] = "blocking"
+    response = client.post(
+        "/api/v1/trace/loop",
+        json={
+            "start_switch": "sw1",
+            "vlan": 30,
+            "at": (T0 + timedelta(seconds=1)).isoformat(),
+            "ports": ports,
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "no_loop"
+    assert body["loop"] is None
+    assert "no loop" in body["message"].lower()
+    assert body["scope"]["blocked_links"] == 1
+
+
+def test_trace_loop_rejects_bad_input(client: TestClient) -> None:
+    base = {
+        "start_switch": "sw1",
+        "vlan": 30,
+        "ports": [
+            {
+                "switch": "sw1",
+                "port": "Eth1/1",
+                "state": "forwarding",
+                "untagged_vlan": 30,
+            }
+        ],
+    }
+    # VLAN 0 and 4095 are reserved.
+    assert (
+        client.post("/api/v1/trace/loop", json={**base, "vlan": 0}).status_code == 422
+    )
+    assert (
+        client.post("/api/v1/trace/loop", json={**base, "vlan": 4095}).status_code
+        == 422
+    )
+    # Unknown STP state.
+    assert (
+        client.post(
+            "/api/v1/trace/loop",
+            json={
+                **base,
+                "ports": [
+                    {
+                        "switch": "sw1",
+                        "port": "Eth1/1",
+                        "state": "listening",
+                        "untagged_vlan": 30,
+                    }
+                ],
+            },
+        ).status_code
+        == 422
+    )
+    # Duplicate ports in one scope.
+    assert (
+        client.post(
+            "/api/v1/trace/loop",
+            json={
+                **base,
+                "ports": [
+                    {
+                        "switch": "sw1",
+                        "port": "Eth1/1",
+                        "state": "forwarding",
+                        "untagged_vlan": 30,
+                    },
+                    {
+                        "switch": "SW1",
+                        "port": "eth1/1",
+                        "state": "blocking",
+                        "untagged_vlan": 20,
+                    },
+                ],
+            },
+        ).status_code
+        == 422
+    )
+    # Naive timestamp.
+    assert (
+        client.post(
+            "/api/v1/trace/loop",
+            json={**base, "at": "2026-11-28T10:00:00"},
+        ).status_code
+        == 422
+    )
 
 
 def test_demo_files_produce_each_verdict(client: TestClient) -> None:
@@ -329,3 +619,47 @@ def test_demo_files_produce_each_verdict(client: TestClient) -> None:
     ]
     assert {reason["code"] for reason in results[4]["reasons"]} == {"record_expired"}
     assert {reason["code"] for reason in results[5]["reasons"]} == {"record_missing"}
+
+
+def test_trace_demo_files_produce_their_claimed_verdicts(client: TestClient) -> None:
+    import json
+    from pathlib import Path
+
+    demo = Path(__file__).resolve().parent.parent / "demo"
+    for name in (
+        "trace-ingest-sw1.json",
+        "trace-ingest-sw2.json",
+        "trace-ingest-sw3.json",
+    ):
+        response = client.post(
+            "/api/v1/lldp/tables",
+            json=json.loads((demo / name).read_text(encoding="utf-8")),
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "stored"
+
+    expected = {
+        "trace-loop.json": "loop_found",
+        "trace-loop-review.json": "needs_review",
+        "trace-loop-none.json": "no_loop",
+    }
+    for name, status in expected.items():
+        response = client.post(
+            "/api/v1/trace/loop",
+            json=json.loads((demo / name).read_text(encoding="utf-8")),
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == status, name
+
+    found = client.post(
+        "/api/v1/trace/loop",
+        json=json.loads((demo / "trace-loop.json").read_text(encoding="utf-8")),
+    ).json()
+    assert [hop["tagged"] for hop in found["loop"]["hops"]] == [False, True, False]
+    review = client.post(
+        "/api/v1/trace/loop",
+        json=json.loads((demo / "trace-loop-review.json").read_text(encoding="utf-8")),
+    ).json()
+    assert [(r["switch"], r["port"]) for r in review["missing_evidence"]] == [
+        ("sw2", "Eth10")
+    ]

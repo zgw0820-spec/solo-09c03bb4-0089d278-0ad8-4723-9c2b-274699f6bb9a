@@ -1,0 +1,10 @@
+{
+  "switch": "sw1",
+  "sampled_at": "2026-11-28T02:05:00Z",
+  "neighbors": [
+    {"local_port": "Eth1/1", "remote_device": "sw2", "remote_port": "Eth1/1", "ttl": 120},
+    {"local_port": "Eth1/2", "remote_device": "sw3", "remote_port": "Eth1/2", "ttl": 120},
+    {"local_port": "Eth10", "remote_device": "sw2", "remote_port": "Eth10", "ttl": 120},
+    {"local_port": "Eth11", "remote_device": "sw2", "remote_port": "Eth11", "ttl": 120}
+  ]
+}

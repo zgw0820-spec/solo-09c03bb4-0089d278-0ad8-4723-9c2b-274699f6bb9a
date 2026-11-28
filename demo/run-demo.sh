@@ -44,3 +44,37 @@ if command -v "$JQ" >/dev/null 2>&1; then
 else
   pretty < /tmp/verify-response.json
 fi
+
+for sw in 1 2 3; do
+  echo
+  echo "== ingest trace fixture sw${sw} (sampled 02:05Z) =="
+  curl -fsS -X POST "$BASE/api/v1/lldp/tables" \
+    -H 'Content-Type: application/json' \
+    --data-binary "@$HERE/trace-ingest-sw${sw}.json" | pretty
+done
+
+trace() {
+  local file="$1" label="$2"
+  echo
+  echo "== trace loop: $label =="
+  curl -fsS -X POST "$BASE/api/v1/trace/loop" \
+    -H 'Content-Type: application/json' \
+    --data-binary "@$HERE/$file" > "/tmp/$file.out"
+  if command -v "$JQ" >/dev/null 2>&1; then
+    "$JQ" -r '"status: \(.status)  vlan \(.vlan)\n\(.message)\n" +
+      (if .loop then
+        ([.loop.hops[] |
+          "  \(.number). \(.source.switch):\(.source.port) vlan \(.source.vlan)" +
+          " -> \(.destination.switch):\(.destination.port) vlan \(.destination.vlan)" +
+          "  tagged=\(.tagged) evidence=\(.evidence)" +
+          (if (.missing_ends|length) > 0 then
+             "  missing=" + ([.missing_ends[] | "\(.switch):\(.port)"] | join(","))
+           else "" end)] | join("\n"))
+       else "" end)' "/tmp/$file.out"
+  else
+    pretty < "/tmp/$file.out"
+  fi
+}
+
+trace trace-loop.json "fully advertised loop (untagged then tagged)"
+trace trace-loop-review.json "one-way advertisement -> needs_review"

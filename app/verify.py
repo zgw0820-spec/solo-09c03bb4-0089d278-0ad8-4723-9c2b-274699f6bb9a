@@ -75,7 +75,7 @@ def _conflict_link_key(item: ConflictDetail) -> tuple[tuple[str, str], tuple[str
     return (endpoint, other) if endpoint <= other else (other, endpoint)
 
 
-class _BatchIndex:
+class EvidenceIndex:
     """Frozen view of the store: one table version per switch, plus expiry math."""
 
     def __init__(self, tables: list[StoredTable], at: datetime):
@@ -261,7 +261,7 @@ def verify_batch(
     snapshot_taken_at: datetime | None = None,
 ) -> VerifyBatchOut:
     at = at.astimezone(UTC)
-    index = _BatchIndex(tables, at)
+    index = EvidenceIndex(tables, at)
     snapshot = sorted(
         (SamplePin(switch=t.switch, sampled_at=t.sampled_at) for t in tables),
         key=lambda pin: (pin.switch.casefold(), pin.sampled_at),

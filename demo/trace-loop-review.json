@@ -1,0 +1,11 @@
+{
+  "start_switch": "sw1",
+  "vlan": 30,
+  "at": "2026-11-28T02:05:30Z",
+  "ports": [
+    {"switch": "sw1", "port": "Eth10", "state": "forwarding", "untagged_vlan": 30},
+    {"switch": "sw1", "port": "Eth11", "state": "forwarding", "untagged_vlan": 30},
+    {"switch": "sw2", "port": "Eth10", "state": "forwarding", "untagged_vlan": 30},
+    {"switch": "sw2", "port": "Eth11", "state": "forwarding", "untagged_vlan": 30}
+  ]
+}

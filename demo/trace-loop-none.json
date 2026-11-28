@@ -1,0 +1,55 @@
+{
+  "start_switch": "sw1",
+  "vlan": 30,
+  "at": "2026-11-28T02:05:30Z",
+  "ports": [
+    {
+      "switch": "sw1",
+      "port": "Eth1/1",
+      "state": "forwarding",
+      "untagged_vlan": 30
+    },
+    {
+      "switch": "sw1",
+      "port": "Eth1/2",
+      "state": "blocking",
+      "untagged_vlan": 30
+    },
+    {
+      "switch": "sw1",
+      "port": "Eth1/3",
+      "state": "blocking",
+      "untagged_vlan": 30
+    },
+    {
+      "switch": "sw2",
+      "port": "Eth1/1",
+      "state": "forwarding",
+      "untagged_vlan": 30
+    },
+    {
+      "switch": "sw2",
+      "port": "Eth1/2",
+      "state": "forwarding",
+      "untagged_vlan": null,
+      "tagged_vlans": [
+        30
+      ]
+    },
+    {
+      "switch": "sw3",
+      "port": "Eth1/1",
+      "state": "forwarding",
+      "untagged_vlan": null,
+      "tagged_vlans": [
+        30
+      ]
+    },
+    {
+      "switch": "sw3",
+      "port": "Eth1/2",
+      "state": "forwarding",
+      "untagged_vlan": 30
+    }
+  ]
+}

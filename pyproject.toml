@@ -1,6 +1,6 @@
 [project]
 name = "lldp-verifier"
-version = "1.0.0"
+version = "1.1.0"
 description = "Verify expected switch-to-switch direct links from reported LLDP tables"
 requires-python = ">=3.11"
 dependencies = [
