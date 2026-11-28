@@ -1,0 +1,20 @@
+services:
+  lldp-verifier:
+    build: .
+    image: lldp-verifier:local
+    container_name: lldp-verifier
+    ports:
+      - "8000:8000"
+    # Table state lives in this process's memory, so keep exactly one container
+    # and one uvicorn worker (the image's default CMD).
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped

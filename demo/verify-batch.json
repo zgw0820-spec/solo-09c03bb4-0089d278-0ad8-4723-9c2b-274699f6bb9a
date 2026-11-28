@@ -1,0 +1,11 @@
+{
+  "at": "2026-11-28T02:00:30Z",
+  "pairs": [
+    {"a": {"switch": "sw1", "port": "Eth1/1"}, "b": {"switch": "sw2", "port": "Eth1/1"}},
+    {"a": {"switch": "sw1", "port": "Eth1/2"}, "b": {"switch": "sw3", "port": "Eth1/2"}},
+    {"a": {"switch": "sw2", "port": "Eth1/2"}, "b": {"switch": "sw3", "port": "Eth1/1"}},
+    {"a": {"switch": "sw1", "port": "Eth1/3"}, "b": {"switch": "sw2", "port": "Eth1/4"}},
+    {"a": {"switch": "sw2", "port": "Eth1/4"}, "b": {"switch": "sw3", "port": "Eth1/3"}},
+    {"a": {"switch": "sw1", "port": "Eth1/9"}, "b": {"switch": "sw2", "port": "Eth1/9"}}
+  ]
+}

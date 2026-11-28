@@ -1,0 +1,10 @@
+.git
+.gitignore
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/*.pyc
+tests
+demo
+*.md
+.mypy_cache

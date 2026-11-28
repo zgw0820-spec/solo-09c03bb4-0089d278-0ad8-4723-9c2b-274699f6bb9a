@@ -1,0 +1,34 @@
+[project]
+name = "lldp-verifier"
+version = "1.0.0"
+description = "Verify expected switch-to-switch direct links from reported LLDP tables"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn[standard]==0.55.0",
+    "pydantic==2.14.4",
+]
+
+[project.optional-dependencies]
+test = [
+    "httpx==0.29.0",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "TRY"]
+# Validation messages are user-facing API errors and are intentionally written
+# inline in pydantic validators; they are the error contract, not internals.
+ignore = ["TRY003"]
